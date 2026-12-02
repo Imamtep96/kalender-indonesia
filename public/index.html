@@ -845,21 +845,123 @@
       return PASARAN_JAWA[idx];
     }
 
+    const HIJRI_MONTHS_ID = [
+      "Muharram",
+      "Safar",
+      "Rabiul Awal",
+      "Rabiul Akhir",
+      "Jumadil Awal",
+      "Jumadil Akhir",
+      "Rajab",
+      "Syaban",
+      "Ramadhan",
+      "Syawal",
+      "Zulkaidah",
+      "Zulhijjah"
+    ];
+
+    const HIJRI_MONTH_SHORT_ID = [
+      "Muh",
+      "Saf",
+      "Rab I",
+      "Rab II",
+      "Jum I",
+      "Jum II",
+      "Raj",
+      "Sya",
+      "Ram",
+      "Syw",
+      "Zul",
+      "Zlh"
+    ];
+
+    function formatHijriMonthSpacing(label) {
+      if (!label) return "";
+      return label
+        .replace(/Jumadilawal/gi, "Jumadil Awal")
+        .replace(/Jumadilakhir/gi, "Jumadil Akhir")
+        .replace(/Rabiulawal/gi, "Rabiul Awal")
+        .replace(/Rabiulakhir/gi, "Rabiul Akhir");
+    }
+
+    function toHijriKuwaiti(dateObj) {
+      let day = dateObj.getDate();
+      let month = dateObj.getMonth() + 1;
+      let year = dateObj.getFullYear();
+
+      let m = month;
+      let y = year;
+      if (m < 3) {
+        y -= 1;
+        m += 12;
+      }
+
+      let a = Math.floor(y / 100);
+      let b = 2 - a + Math.floor(a / 4);
+      if (y < 1583) b = 0;
+      if (y === 1582) {
+        if (m > 10) b = -10;
+        if (m === 10) {
+          b = 0;
+          if (day > 4) b = -10;
+        }
+      }
+
+      let jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + b - 1524;
+
+      b = 0;
+      if (jd > 2299160) {
+        a = Math.floor((jd - 1867216.25) / 36524.25);
+        b = 1 + a - Math.floor(a / 4);
+      }
+      let bb = jd + b + 1524;
+      let cc = Math.floor((bb - 122.1) / 365.25);
+      let dd = Math.floor(365.25 * cc);
+      let ee = Math.floor((bb - dd) / 30.6001);
+      day = bb - dd - Math.floor(30.6001 * ee);
+      month = ee - 1;
+      if (ee > 13) {
+        cc += 1;
+        month = ee - 13;
+      }
+      year = cc - 4716;
+
+      let wd = (jd + 1) % 7;
+      let iyear = 10631 / 30;
+      let epochastro = 1948084;
+      let shift1 = 8.01 / 60;
+
+      let z = jd - epochastro;
+      let cyc = Math.floor(z / 10631);
+      z = z - 10631 * cyc;
+      let j = Math.floor((z - shift1) / iyear);
+      let iy = 30 * cyc + j;
+      z = z - Math.floor(j * iyear + shift1);
+      let im = Math.floor((z + 28.5001) / 29.5);
+      if (im === 13) im = 12;
+      let id = z - Math.floor(29.5001 * im - 29);
+
+      return {
+        day: String(id),
+        monthIndex: Math.min(Math.max(im - 1, 0), 11),
+        year: String(iy)
+      };
+    }
+
     const hijriFormatters = (() => {
-      const calendars = ["islamic-umalqura", "islamic-civil", "islamic"];
-      for (const cal of calendars) {
+      const locales = ["en-u-ca-islamic-umalqura", "en-u-ca-islamic-civil", "en-u-ca-islamic"];
+      for (const loc of locales) {
         try {
-          const fullFmt = new Intl.DateTimeFormat(`id-ID-u-ca-${cal}`, {
+          const fmt = new Intl.DateTimeFormat(loc, {
             day: "numeric",
-            month: "long",
+            month: "numeric",
             year: "numeric"
           });
-          const dayMonthFmt = new Intl.DateTimeFormat(`id-ID-u-ca-${cal}`, {
-            day: "numeric",
-            month: "short"
-          });
-          fullFmt.format(new Date(2026, 10, 19));
-          return { fullFmt, dayMonthFmt };
+          const testParts = fmt.formatToParts(new Date(2026, 11, 1));
+          const yPart = testParts.find(p => p.type === "year")?.value || "";
+          if (/144[7-9]/.test(yPart)) {
+            return fmt;
+          }
         } catch (e) {
           continue;
         }
@@ -867,21 +969,36 @@
       return null;
     })();
 
-    function formatHijriMonthSpacing(label) {
-      if (!label) return "";
-      return label
-        .replace(/Jumadilawal/gi, "Jumadil Awal")
-        .replace(/Jumadilakhir/gi, "Jumadil Akhir");
-    }
-
     function getHijriInfo(dateObj) {
-      if (!hijriFormatters) return { day: "", shortLabel: "", fullLabel: "" };
-      const fullLabel = formatHijriMonthSpacing(hijriFormatters.fullFmt.format(dateObj));
-      const shortLabel = formatHijriMonthSpacing(hijriFormatters.dayMonthFmt.format(dateObj));
-      const parts = hijriFormatters.dayMonthFmt.formatToParts ? hijriFormatters.dayMonthFmt.formatToParts(dateObj) : [];
-      const dayPart = parts.find(p => p.type === "day");
-      const day = dayPart ? dayPart.value : shortLabel.split(" ")[0];
-      return { day, shortLabel, fullLabel };
+      if (hijriFormatters) {
+        try {
+          const parts = hijriFormatters.formatToParts(dateObj);
+          const dayVal = parts.find(p => p.type === "day")?.value;
+          const monthVal = parseInt(parts.find(p => p.type === "month")?.value, 10);
+          const yearVal = parts.find(p => p.type === "year")?.value;
+
+          if (dayVal && monthVal >= 1 && monthVal <= 12 && yearVal && !/M|SM|AD|CE/i.test(yearVal)) {
+            const monthName = formatHijriMonthSpacing(HIJRI_MONTHS_ID[monthVal - 1]);
+            const monthShort = HIJRI_MONTH_SHORT_ID[monthVal - 1];
+            return {
+              day: String(dayVal),
+              shortLabel: `${dayVal} ${monthShort}`,
+              fullLabel: `${dayVal} ${monthName} ${yearVal} H`
+            };
+          }
+        } catch (e) {
+          // Jatuh ke kalkulasi cadangan di bawah
+        }
+      }
+
+      const fallback = toHijriKuwaiti(dateObj);
+      const monthName = HIJRI_MONTHS_ID[fallback.monthIndex];
+      const monthShort = HIJRI_MONTH_SHORT_ID[fallback.monthIndex];
+      return {
+        day: fallback.day,
+        shortLabel: `${fallback.day} ${monthShort}`,
+        fullLabel: `${fallback.day} ${monthName} ${fallback.year} H`
+      };
     }
 
     // ================= JAM, DETIK, HARI & TANGGAL REAL-TIME =================
