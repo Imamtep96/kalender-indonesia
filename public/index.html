@@ -1922,8 +1922,17 @@
       const savedSessionKey = sessionStorage.getItem(SESSION_KEY_STORAGE);
       if (savedSessionKey) {
         activeAccessKey = savedSessionKey;
+        unlockApp();
+
         const ok = await fetchCloudAgendas(false);
-        if (ok) unlockApp();
+        if (!ok) {
+          if (pollingInterval) clearInterval(pollingInterval);
+          if (clockInterval) clearInterval(clockInterval);
+          sessionStorage.removeItem(SESSION_KEY_STORAGE);
+          activeAccessKey = "";
+          document.getElementById("appContainer").classList.add("hidden");
+          document.getElementById("loginOverlay").classList.remove("hidden");
+        }
       }
     });
   </script>
