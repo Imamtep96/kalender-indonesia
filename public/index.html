@@ -6,6 +6,23 @@
   <title>KALENDER ITP</title>
   <link rel="icon" type="image/png" href="./logo.png?v=2">
   <link rel="apple-touch-icon" href="./logo.png?v=2">
+
+  <!-- Cek status login & tema SEBELUM halaman dirender agar tidak ada kedipan layar login -->
+  <script>
+    (function () {
+      try {
+        var savedKey = localStorage.getItem("calendar_neon_access_key") || sessionStorage.getItem("calendar_neon_access_key");
+        if (savedKey) {
+          document.documentElement.classList.add("is-authenticated");
+        }
+        var savedTheme = localStorage.getItem("calendar_itp_dark_mode");
+        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (savedTheme === "1" || (savedTheme === null && prefersDark)) {
+          document.documentElement.classList.add("dark");
+        }
+      } catch (e) {}
+    })();
+  </script>
   
   <!-- Tailwind CSS & Lucide Icons -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -45,6 +62,13 @@
     :root {
       --sat: env(safe-area-inset-top, 0px);
       --sab: env(safe-area-inset-bottom, 0px);
+    }
+    /* Mencegah layar login muncul sekilas saat refresh jika sudah login */
+    html.is-authenticated #loginOverlay {
+      display: none !important;
+    }
+    html.is-authenticated #appContainer {
+      display: flex !important;
     }
     body {
       padding-top: var(--sat);
@@ -474,6 +498,29 @@
     let pollingInterval = null;
     let clockInterval = null;
 
+    // ================= HELPER STORAGE SESI =================
+    function getStoredAccessKey() {
+      try {
+        return localStorage.getItem(SESSION_KEY_STORAGE) || sessionStorage.getItem(SESSION_KEY_STORAGE) || "";
+      } catch (e) {
+        return "";
+      }
+    }
+
+    function saveStoredAccessKey(key) {
+      try {
+        localStorage.setItem(SESSION_KEY_STORAGE, key);
+        sessionStorage.setItem(SESSION_KEY_STORAGE, key);
+      } catch (e) {}
+    }
+
+    function clearStoredAccessKey() {
+      try {
+        localStorage.removeItem(SESSION_KEY_STORAGE);
+        sessionStorage.removeItem(SESSION_KEY_STORAGE);
+      } catch (e) {}
+    }
+
     // ================= DARK MODE ENGINE =================
     function applyDarkMode(isDark) {
       const htmlEl = document.documentElement;
@@ -494,14 +541,6 @@
       localStorage.setItem(THEME_STORAGE_KEY, nextState ? "1" : "0");
       applyDarkMode(nextState);
     }
-
-    (function initThemeEarly() {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY);
-      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      if (saved === "1" || (saved === null && prefersDark)) {
-        document.documentElement.classList.add("dark");
-      }
-    })();
 
     // ================= HELPER SANITASI & AGENDA BERULANG =================
     function escapeHTML(str) {
@@ -658,7 +697,7 @@
     }
 
     // ================= PENGHITUNG DURASI (START / PAUSE / STOP / RESET) =================
-    let swState = "idle"; // "idle" | "running" | "paused" | "stopped"
+    let swState = "idle";
     let swAccumulatedMs = 0;
     let swLastResumeTimestamp = null;
     let swFirstStartTime = null;
@@ -680,7 +719,7 @@
       return `${hh}:${mm}:${ss}`;
     }
 
-    function formatDurationHuman(totalMs, startDate, endDate) {
+    function formatDurationHuman(totalMs) {
       const totalSeconds = Math.floor(totalMs / 1000);
       const hours = Math.floor(totalSeconds / 3600);
       const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -926,7 +965,6 @@
       }
       year = cc - 4716;
 
-      let wd = (jd + 1) % 7;
       let iyear = 10631 / 30;
       let epochastro = 1948084;
       let shift1 = 8.01 / 60;
@@ -986,9 +1024,7 @@
               fullLabel: `${dayVal} ${monthName} ${yearVal} H`
             };
           }
-        } catch (e) {
-          // Jatuh ke kalkulasi cadangan di bawah
-        }
+        } catch (e) {}
       }
 
       const fallback = toHijriKuwaiti(dateObj);
@@ -1073,7 +1109,7 @@
     }
 
     async function fetchCloudAgendas(showFeedback = false) {
-      if (!activeAccessKey || isSyncing) return false;
+      if (!activeAccessKey || isSyncing) return { ok: false, unauthorized: false };
       isSyncing = true;
       setSyncStatus("syncing", "Menyinkronkan...");
 
@@ -1087,6 +1123,10 @@
             "x-access-key": activeAccessKey
           }
         });
+
+        if (response.status === 401 || response.status === 403) {
+          return { ok: false, unauthorized: true };
+        }
 
         if (!response.ok) {
           throw new Error("Gagal autentikasi atau server error");
@@ -1103,12 +1143,12 @@
 
         if (showFeedback) showToast("Data terbaru berhasil dimuat!");
         setSyncStatus("connected", "Tersambung");
-        return true;
+        return { ok: true, unauthorized: false };
       } catch (err) {
         console.error(err);
         setSyncStatus("error", "Offline / Error");
         if (showFeedback) showToast("Gagal menyinkronkan data!");
-        return false;
+        return { ok: false, unauthorized: false };
       } finally {
         isSyncing = false;
         if (refreshIcon) refreshIcon.classList.remove("animate-spin");
@@ -1438,7 +1478,6 @@
         calendarGrid.appendChild(cell);
       }
 
-      let countMonthlyHolidays = 0;
       const todayStr = toDateKey(todayObj);
 
       for (let day = 1; day <= totalDays; day++) {
@@ -1447,7 +1486,6 @@
         const dayOfWeek = cellDate.getDay();
         const isSunday = (dayOfWeek === 0);
         const holiday = holidays[dateKey];
-        if (holiday) countMonthlyHolidays++;
 
         const isToday = (dateKey === todayStr);
         const isSelected = (dateKey === selectedDateStr);
@@ -1850,13 +1888,13 @@
       btnText.textContent = "Memeriksa...";
       activeAccessKey = candidateKey;
 
-      const isValid = await fetchCloudAgendas(false);
+      const res = await fetchCloudAgendas(false);
 
       btn.disabled = false;
       btnText.textContent = "Buka Kalender";
 
-      if (isValid) {
-        sessionStorage.setItem(SESSION_KEY_STORAGE, candidateKey);
+      if (res.ok) {
+        saveStoredAccessKey(candidateKey);
         err.classList.add("hidden");
         unlockApp();
       } else {
@@ -1884,6 +1922,7 @@
     }
 
     function unlockApp() {
+      document.documentElement.classList.add("is-authenticated");
       document.getElementById("loginOverlay").classList.add("hidden");
       document.getElementById("appContainer").classList.remove("hidden");
       applyDarkMode(document.documentElement.classList.contains("dark"));
@@ -1906,7 +1945,8 @@
       if (pollingInterval) clearInterval(pollingInterval);
       if (clockInterval) clearInterval(clockInterval);
       if (swTimerInterval) clearInterval(swTimerInterval);
-      sessionStorage.removeItem(SESSION_KEY_STORAGE);
+      clearStoredAccessKey();
+      document.documentElement.classList.remove("is-authenticated");
       activeAccessKey = "";
       agendas = {};
       location.reload();
@@ -1919,16 +1959,18 @@
       selectedDateStr = toDateKey(todayObj);
       updateLiveClock();
 
-      const savedSessionKey = sessionStorage.getItem(SESSION_KEY_STORAGE);
+      const savedSessionKey = getStoredAccessKey();
       if (savedSessionKey) {
         activeAccessKey = savedSessionKey;
         unlockApp();
 
-        const ok = await fetchCloudAgendas(false);
-        if (!ok) {
+        const res = await fetchCloudAgendas(false);
+        // Hanya kembalikan ke login jika kunci memang ditolak server (401/403), bukan karena gangguan jaringan/offline sementara
+        if (!res.ok && res.unauthorized) {
           if (pollingInterval) clearInterval(pollingInterval);
           if (clockInterval) clearInterval(clockInterval);
-          sessionStorage.removeItem(SESSION_KEY_STORAGE);
+          clearStoredAccessKey();
+          document.documentElement.classList.remove("is-authenticated");
           activeAccessKey = "";
           document.getElementById("appContainer").classList.add("hidden");
           document.getElementById("loginOverlay").classList.remove("hidden");
