@@ -553,6 +553,28 @@
         .replace(/'/g, "&#039;");
     }
 
+    function linkifyText(str) {
+      if (!str) return "";
+      const urlRegex = /((?:https?:\/\/|www\.)[^\s<]+)/gi;
+      const parts = String(str).split(urlRegex);
+      return parts.map((part, index) => {
+        if (index % 2 === 1) {
+          let cleanUrl = part;
+          let trailing = "";
+          while (/[.,;:!?)]$/.test(cleanUrl)) {
+            if (cleanUrl.endsWith(")") && (cleanUrl.match(/\(/g) || []).length >= (cleanUrl.match(/\)/g) || []).length) {
+              break;
+            }
+            trailing = cleanUrl.slice(-1) + trailing;
+            cleanUrl = cleanUrl.slice(0, -1);
+          }
+          const href = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+          return `<a href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-brand-600 dark:text-brand-400 underline hover:text-brand-700 dark:hover:text-brand-300 break-all font-semibold">${escapeHTML(cleanUrl)}</a>${escapeHTML(trailing)}`;
+        }
+        return escapeHTML(part);
+      }).join("");
+    }
+
     function parseDateKeyLocal(dateKey) {
       const [y, m, d] = dateKey.split("-").map(Number);
       return new Date(y, m - 1, d);
@@ -686,7 +708,7 @@
         btn.innerHTML = `
           <div class="min-w-0 flex-1">
             <p class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 break-words ${item.done ? 'line-through opacity-60' : ''}">${escapeHTML(item.title)}</p>
-            ${item.note ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 whitespace-pre-wrap break-words leading-relaxed mt-0.5">${escapeHTML(item.note)}</p>` : ''}
+            ${item.note ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 whitespace-pre-wrap break-words leading-relaxed mt-0.5">${linkifyText(item.note)}</p>` : ''}
             <p class="text-[10px] font-bold text-brand-600 dark:text-brand-400 mt-1">📅 ${dateLabel} • ⏰ ${escapeHTML(item.time || '--:--')} • ${escapeHTML(item.category)}${repeatTag}</p>
           </div>
           <i data-lucide="arrow-up-right" class="w-4 h-4 text-slate-400 shrink-0 mt-0.5"></i>
@@ -1857,7 +1879,7 @@
       filteredList.forEach(item => {
         const itemEl = document.createElement("div");
         const bStyle = catBadges[item.category] || 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
-        const noteHtml = item.note ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 whitespace-pre-wrap break-words leading-relaxed ${item.done ? 'line-through opacity-75' : ''}">${escapeHTML(item.note)}</p>` : '';
+        const noteHtml = item.note ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 whitespace-pre-wrap break-words leading-relaxed ${item.done ? 'line-through opacity-75' : ''}">${linkifyText(item.note)}</p>` : '';
         const repeatBadge = item.repeat && item.repeat !== "none"
           ? `<span class="px-1.5 py-0.2 rounded-md border font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/60">🔁 ${REPEAT_LABELS[item.repeat]}</span>`
           : '';
