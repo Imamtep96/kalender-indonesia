@@ -66,6 +66,8 @@
     :root {
       --sat: env(safe-area-inset-top, 0px);
       --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
     }
     /* Mencegah layar login muncul sekilas saat refresh jika sudah login */
     html.is-authenticated #loginOverlay {
@@ -84,6 +86,46 @@
     html.dark body {
       background-image: radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.12) 0px, transparent 50%),
                         radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.06) 0px, transparent 50%);
+    }
+    /* Dukungan Fullscreen Universal termasuk Safari iOS, iPadOS & macOS */
+    #clockExpandModal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100vw;
+      height: 100vh;
+      height: -webkit-fill-available;
+      height: 100dvh;
+      min-height: 100vh;
+      min-height: -webkit-fill-available;
+      min-height: 100dvh;
+      padding-top: max(1.25rem, var(--sat));
+      padding-bottom: max(1.25rem, var(--sab));
+      padding-left: max(1.25rem, var(--sal));
+      padding-right: max(1.25rem, var(--sar));
+      background-color: #020617;
+      z-index: 9999;
+      overscroll-behavior: contain;
+    }
+    #clockExpandModal:fullscreen,
+    #clockExpandModal:-webkit-full-screen,
+    #clockExpandModal:-moz-full-screen,
+    #clockExpandModal:-ms-fullscreen {
+      width: 100vw !important;
+      height: 100vh !important;
+      height: 100dvh !important;
+      background-color: #020617 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
+    }
+    html:fullscreen #clockExpandModal:not(.hidden),
+    html:-webkit-full-screen #clockExpandModal:not(.hidden) {
+      width: 100vw !important;
+      height: 100vh !important;
+      height: 100dvh !important;
     }
     .touch-target {
       min-height: 40px;
@@ -117,23 +159,6 @@
     }
     .animate-fade-in {
       animation: fadeIn 0.25s ease-out forwards;
-    }
-    /* Memastikan modal jam real-time tampil full screen penuh di Safari iOS/macOS & semua browser */
-    #clockExpandModal {
-      position: fixed !important;
-      top: 0 !important;
-      left: 0 !important;
-      right: 0 !important;
-      bottom: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
-      height: 100dvh !important;
-      min-height: -webkit-fill-available !important;
-      padding-top: max(1.25rem, env(safe-area-inset-top)) !important;
-      padding-bottom: max(1.25rem, env(safe-area-inset-bottom)) !important;
-      padding-left: max(1.25rem, env(safe-area-inset-left)) !important;
-      padding-right: max(1.25rem, env(safe-area-inset-right)) !important;
-      z-index: 9999 !important;
     }
   </style>
 </head>
@@ -1308,6 +1333,55 @@
       if (expSecEl) expSecEl.textContent = `:${ss}`;
     }
 
+    function isNativeFullscreenActive() {
+      return Boolean(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement
+      );
+    }
+
+    function requestCrossBrowserFullscreen(targetEl) {
+      if (isNativeFullscreenActive()) return;
+      const candidates = [targetEl, document.documentElement, document.body].filter(Boolean);
+      for (const el of candidates) {
+        const reqFs =
+          el.requestFullscreen ||
+          el.webkitRequestFullscreen ||
+          el.webkitRequestFullScreen ||
+          el.mozRequestFullScreen ||
+          el.msRequestFullscreen;
+        if (typeof reqFs === "function") {
+          try {
+            const p = reqFs.call(el);
+            if (p && typeof p.catch === "function") {
+              p.catch(() => {});
+            }
+            return;
+          } catch (e) {}
+        }
+      }
+    }
+
+    function exitCrossBrowserFullscreen() {
+      if (!isNativeFullscreenActive()) return;
+      const exitFs =
+        document.exitFullscreen ||
+        document.webkitExitFullscreen ||
+        document.webkitCancelFullScreen ||
+        document.mozCancelFullScreen ||
+        document.msExitFullscreen;
+      if (typeof exitFs === "function") {
+        try {
+          const p = exitFs.call(document);
+          if (p && typeof p.catch === "function") {
+            p.catch(() => {});
+          }
+        } catch (e) {}
+      }
+    }
+
     function toggleClockExpand(open) {
       const modal = document.getElementById("clockExpandModal");
       if (!modal) return;
@@ -1315,43 +1389,33 @@
         updateLiveClock();
         renderDurationTimerUI();
         modal.classList.remove("hidden");
+        document.documentElement.classList.add("overflow-hidden");
         document.body.classList.add("overflow-hidden");
-        window.scrollTo(0, 0);
         lucide.createIcons();
-
-        const targetEl = modal.requestFullscreen ? modal : document.documentElement;
-        const reqFs = targetEl.requestFullscreen || targetEl.webkitRequestFullscreen || document.documentElement.webkitRequestFullscreen || targetEl.msRequestFullscreen;
-        if (reqFs && !document.fullscreenElement && !document.webkitFullscreenElement) {
-          try {
-            const p = reqFs.call(targetEl);
-            if (p && typeof p.catch === "function") p.catch(() => {});
-          } catch (e) {}
-        }
+        requestCrossBrowserFullscreen(modal);
+        try {
+          window.scrollTo(0, 0);
+        } catch (e) {}
       } else {
         modal.classList.add("hidden");
+        document.documentElement.classList.remove("overflow-hidden");
         document.body.classList.remove("overflow-hidden");
-        if (document.fullscreenElement || document.webkitFullscreenElement) {
-          const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
-          if (exitFs) {
-            try {
-              const p = exitFs.call(document);
-              if (p && typeof p.catch === "function") p.catch(() => {});
-            } catch (e) {}
-          }
-        }
+        exitCrossBrowserFullscreen();
       }
     }
 
     function handleFullscreenChange() {
       const modal = document.getElementById("clockExpandModal");
       const previewModal = document.getElementById("filePreviewModal");
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (!isNativeFullscreenActive()) {
         if (modal && !modal.classList.contains("hidden")) {
           modal.classList.add("hidden");
+          document.documentElement.classList.remove("overflow-hidden");
           document.body.classList.remove("overflow-hidden");
         }
         if (previewModal && !previewModal.classList.contains("hidden")) {
           previewModal.classList.add("hidden");
+          document.documentElement.classList.remove("overflow-hidden");
           document.body.classList.remove("overflow-hidden");
         }
       }
@@ -1359,6 +1423,8 @@
 
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+    document.addEventListener("mozfullscreenchange", handleFullscreenChange);
+    document.addEventListener("MSFullscreenChange", handleFullscreenChange);
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
@@ -1600,7 +1666,7 @@
 
       if (isCurrentViewToday) {
         btn.className = "touch-target px-4 h-9 rounded-xl text-xs font-extrabold tracking-wide text-brand-700 dark:text-indigo-200 bg-white dark:bg-brand-500/20 hover:bg-brand-50 dark:hover:bg-brand-500/30 border border-slate-200/70 dark:border-brand-400/25 shadow-xs transition-all duration-150 active:scale-95 flex items-center justify-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 select-none";
-        dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse";
+        dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-50 animate-pulse";
         text.textContent = "Hari Ini";
       } else {
         btn.className = "touch-target px-4 h-9 rounded-xl text-xs font-extrabold tracking-wide text-white bg-brand-600 hover:bg-brand-700 border border-brand-500 shadow-brand-glow transition-all duration-150 active:scale-95 flex items-center justify-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 select-none";
