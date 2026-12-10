@@ -118,6 +118,23 @@
     .animate-fade-in {
       animation: fadeIn 0.25s ease-out forwards;
     }
+    /* Memastikan modal jam real-time tampil full screen penuh di Safari iOS/macOS & semua browser */
+    #clockExpandModal {
+      position: fixed !important;
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      height: 100dvh !important;
+      min-height: -webkit-fill-available !important;
+      padding-top: max(1.25rem, env(safe-area-inset-top)) !important;
+      padding-bottom: max(1.25rem, env(safe-area-inset-bottom)) !important;
+      padding-left: max(1.25rem, env(safe-area-inset-left)) !important;
+      padding-right: max(1.25rem, env(safe-area-inset-right)) !important;
+      z-index: 9999 !important;
+    }
   </style>
 </head>
 <body class="bg-slate-100/90 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen antialiased flex flex-col justify-between selection:bg-brand-600 selection:text-white transition-colors duration-200">
@@ -1299,12 +1316,14 @@
         renderDurationTimerUI();
         modal.classList.remove("hidden");
         document.body.classList.add("overflow-hidden");
+        window.scrollTo(0, 0);
         lucide.createIcons();
-        const el = document.documentElement;
-        const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+
+        const targetEl = modal.requestFullscreen ? modal : document.documentElement;
+        const reqFs = targetEl.requestFullscreen || targetEl.webkitRequestFullscreen || document.documentElement.webkitRequestFullscreen || targetEl.msRequestFullscreen;
         if (reqFs && !document.fullscreenElement && !document.webkitFullscreenElement) {
           try {
-            const p = reqFs.call(el);
+            const p = reqFs.call(targetEl);
             if (p && typeof p.catch === "function") p.catch(() => {});
           } catch (e) {}
         }
